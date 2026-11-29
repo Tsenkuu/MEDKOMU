@@ -1,5 +1,7 @@
 # MENERIMAINFO SOCIAL MEDIA MANAGER PRO
 
+Dibuat oleh **[@px.yoga](https://instagram.com/px.yoga)**.
+
 Pemeriksaan format tersedia melalui `npm run format:check`; perapihan otomatis melalui `npm run format`. Ketuk kartu kalender untuk preview, edit waktu, atau membatalkan jadwal dari ponsel. Arsip source tanpa secret dapat dibuat dengan `scripts/package.ps1` pada Windows.
 
 Ruang kerja berbahasa Indonesia untuk mengelola konten menerimainfo.mu. React 19, Vite, Tailwind CSS 4, Express 5, TypeScript, MySQL 8.4, Node Cron, SSE, dan Nginx. Target server Ubuntu 2–8 GB RAM; tidak menggunakan Redis atau scheduler berbayar.
@@ -117,3 +119,18 @@ Restore memakai arsip tepercaya yang dibuat skrip proyek. Uji pemulihan pada dep
 - **Action Required:** jangan membuat salinan untuk mencoba ulang sebelum memeriksa hasil di platform. Sesi upload/ID container tersimpan di database untuk rekonsiliasi administrator; UI rekonsiliasi belum tersedia.
 - **AI custom ditolak:** hostname HTTPS harus termasuk `AI_ALLOWED_HOSTS`; alamat privat dan IP literal ditolak. Untuk produksi, gunakan egress firewall untuk mencegah DNS rebinding.
 - **CSS tidak tampil:** jalankan build frontend, pastikan `dist/assets/*.css` disalin ke Nginx, lalu refresh cache browser.
+
+## Tutorial Cepat Menjalankan di Server (Docker)
+
+```sh
+git clone https://github.com/Tsenkuu/MEDKOMU.git
+cd MEDKOMU
+node scripts/setup.mjs
+bash install.sh
+```
+
+Akses melalui `http://localhost:2314` (atau domain reverse proxy HTTPS Anda). Login awal memakai username `admin` dan password pada `ADMIN_PASSWORD` di `.env`. Untuk memperbarui aplikasi ke versi terbaru dari GitHub di kemudian hari, cukup jalankan `bash update.sh` (Linux/Ubuntu) atau `update` (Windows).
+
+---
+
+Creator: **[@px.yoga](https://instagram.com/px.yoga)**
