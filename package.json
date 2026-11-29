@@ -1,0 +1,21 @@
+{
+  "name": "menerimainfo-manager",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces",
+    "test": "npm run test -w backend",
+    "dev": "npm run dev -w frontend",
+    "check": "npm run check --workspaces",
+    "update": "node scripts/update.mjs",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "prettier": "^3.10.1"
+  }
+}

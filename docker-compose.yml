@@ -1,0 +1,75 @@
+name: menerimainfo
+services:
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${DB_NAME:-menerimainfo}
+      MYSQL_USER: ${DB_USER:-menerimainfo}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Run setup first}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?Run setup first}
+    volumes:
+      - database:/var/lib/mysql
+    command: ['--innodb-buffer-pool-size=128M', '--max-connections=40', '--performance-schema=OFF']
+    mem_limit: ${DB_MEMORY_LIMIT:-512m}
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          "MYSQL_PWD=$$MYSQL_PASSWORD mysql -u$$MYSQL_USER -D$$MYSQL_DATABASE -e 'SELECT 1' >/dev/null 2>&1",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    logging: &logging
+      driver: json-file
+      options: { max-size: '10m', max-file: '3' }
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    env_file: .env
+    environment:
+      DB_HOST: db
+      DB_PORT: 3306
+      API_PORT: 2315
+      UPLOAD_DIR: /app/data/media
+    volumes:
+      - media:/app/data/media
+    depends_on:
+      db: { condition: service_healthy }
+    mem_limit: ${BACKEND_MEMORY_LIMIT:-384m}
+    init: true
+    stop_grace_period: 15m
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:2315/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    logging: *logging
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - '127.0.0.1:${PORT:-2314}:8080'
+    depends_on:
+      backend: { condition: service_healthy }
+    mem_limit: ${FRONTEND_MEMORY_LIMIT:-64m}
+    healthcheck:
+      test: ['CMD', 'wget', '--spider', '-q', 'http://127.0.0.1:8080/healthz']
+      interval: 20s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    logging: *logging
+volumes:
+  database:
+  media:
