@@ -65,7 +65,7 @@ export async function claim() {
       cx,
     );
     const [full] = await rows(
-      'SELECT j.*,t.post_id,t.account_id,t.overrides,a.platform,a.external_id,p.title,p.caption,p.hashtags,p.privacy,p.media_id,m.path,m.size FROM upload_jobs j JOIN post_targets t ON t.id=j.target_id JOIN social_accounts a ON a.id=t.account_id JOIN posts p ON p.id=t.post_id JOIN media_files m ON m.id=p.media_id WHERE j.id=?',
+      'SELECT j.*,t.post_id,t.account_id,t.overrides,a.platform,a.external_id,p.title,p.caption,p.hashtags,p.privacy,p.media_id,m.path,m.size,m.mime FROM upload_jobs j JOIN post_targets t ON t.id=j.target_id JOIN social_accounts a ON a.id=t.account_id JOIN posts p ON p.id=t.post_id JOIN media_files m ON m.id=p.media_id WHERE j.id=?',
       [j.id],
       cx,
     );

@@ -136,23 +136,32 @@ export async function publish(
       throw new AppError(409, 'Instagram professional memerlukan pilihan publik.');
     if (!config.url.startsWith('https://'))
       throw new AppError(409, 'Instagram membutuhkan URL media HTTPS publik.');
-    const container = await remote(`${graph}/${job.external_id}/media`, {
+    const igGraph = `https://graph.instagram.com/${process.env.INSTAGRAM_GRAPH_VERSION || 'v21.0'}`;
+    const isImage = String(job.mime || '').startsWith('image/');
+    const payload = isImage
+      ? { image_url: mediaUrl(job.media_id), caption }
+      : {
+          media_type: 'REELS',
+          video_url: mediaUrl(job.media_id),
+          caption,
+          share_to_feed: o.shareToFeed !== false,
+        };
+    const container = await remote(`${igGraph}/${job.external_id}/media`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        media_type: 'REELS',
-        video_url: mediaUrl(job.media_id),
-        caption,
-        share_to_feed: true,
-      }),
+      body: JSON.stringify(payload),
     });
-    await checkpoint({ platform: 'instagram', containerId: container.id });
+    await checkpoint({
+      platform: 'instagram',
+      containerId: container.id,
+      mediaType: isImage ? 'IMAGE' : 'REELS',
+    });
     for (let attempt = 0; attempt < 12; attempt++) {
-      const status = await remote(`${graph}/${container.id}?fields=status_code`, {
+      const status = await remote(`${igGraph}/${container.id}?fields=status_code`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (status.status_code === 'FINISHED') {
-        const result = await remote(`${graph}/${job.external_id}/media_publish`, {
+        const result = await remote(`${igGraph}/${job.external_id}/media_publish`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ creation_id: container.id }),

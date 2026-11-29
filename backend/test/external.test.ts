@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { remote } from '../src/oauth.js';
+import { remote, oauthSettings } from '../src/oauth.js';
 import { publish, mediaSignature } from '../src/publish.js';
 import { config } from '../src/config.js';
 import { AppError } from '../src/security.js';
@@ -60,5 +60,47 @@ test('AI SSRF guard rejects HTTP, IP literals, credentials and unlisted hosts', 
     'https://untrusted.example/v1',
   ]) {
     await assert.rejects(validateAiUrl(url), AppError);
+  }
+});
+
+test('Instagram OAuth uses Instagram Login separate from Facebook Login', () => {
+  const prevUrl = config.url;
+  const prevIgId = process.env.INSTAGRAM_APP_ID;
+  const prevIgSecret = process.env.INSTAGRAM_APP_SECRET;
+  const prevMetaId = process.env.META_APP_ID;
+  const prevMetaSecret = process.env.META_APP_SECRET;
+  try {
+    config.url = 'https://mf.kabarmu.online';
+    process.env.INSTAGRAM_APP_ID = 'ig-app-123';
+    process.env.INSTAGRAM_APP_SECRET = 'ig-secret-456';
+    process.env.META_APP_ID = 'fb-app-789';
+    process.env.META_APP_SECRET = 'fb-secret-012';
+
+    const ig = oauthSettings('instagram');
+    assert.equal(ig.client, 'ig-app-123');
+    assert.equal(ig.secret, 'ig-secret-456');
+    assert.equal(ig.authorize, 'https://www.instagram.com/oauth/authorize');
+    assert.equal(ig.token, 'https://api.instagram.com/oauth/access_token');
+    assert.equal(ig.scope, 'instagram_business_basic,instagram_business_content_publishing');
+    assert.equal(ig.redirect, 'https://mf.kabarmu.online/api/accounts/oauth/instagram/callback');
+
+    const fb = oauthSettings('facebook');
+    assert.equal(fb.client, 'fb-app-789');
+    assert.equal(fb.secret, 'fb-secret-012');
+    assert.match(fb.authorize, /^https:\/\/www\.facebook\.com\/v[\d.]+\/dialog\/oauth$/);
+    assert.equal(fb.scope, 'pages_show_list,pages_read_engagement,pages_manage_posts');
+
+    const yt = oauthSettings('youtube');
+    assert.equal(yt.redirect, 'https://mf.kabarmu.online/api/accounts/oauth/youtube/callback');
+  } finally {
+    config.url = prevUrl;
+    if (prevIgId === undefined) delete process.env.INSTAGRAM_APP_ID;
+    else process.env.INSTAGRAM_APP_ID = prevIgId;
+    if (prevIgSecret === undefined) delete process.env.INSTAGRAM_APP_SECRET;
+    else process.env.INSTAGRAM_APP_SECRET = prevIgSecret;
+    if (prevMetaId === undefined) delete process.env.META_APP_ID;
+    else process.env.META_APP_ID = prevMetaId;
+    if (prevMetaSecret === undefined) delete process.env.META_APP_SECRET;
+    else process.env.META_APP_SECRET = prevMetaSecret;
   }
 });

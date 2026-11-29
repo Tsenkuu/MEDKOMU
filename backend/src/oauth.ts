@@ -6,6 +6,8 @@ import { AppError, encrypt, decrypt } from './security.js';
 import { audit } from './log.js';
 import { admin } from './auth.js';
 const graph = () => `https://graph.facebook.com/${process.env.META_GRAPH_VERSION || 'v24.0'}`;
+const igGraph = () =>
+  `https://graph.instagram.com/${process.env.INSTAGRAM_GRAPH_VERSION || 'v21.0'}`;
 export async function remote(url: string, init: RequestInit = {}) {
   const response = await fetch(url, {
     ...init,
@@ -21,7 +23,7 @@ export async function remote(url: string, init: RequestInit = {}) {
   return body;
 }
 const platformNames = ['youtube', 'facebook', 'instagram', 'tiktok'];
-function settings(platform: string) {
+export function oauthSettings(platform: string) {
   const redirect = `${config.url}/api/accounts/oauth/${platform}/callback`;
   if (platform === 'youtube')
     return {
@@ -42,20 +44,27 @@ function settings(platform: string) {
       scope: 'user.info.basic,video.upload',
       redirect,
     };
-  if (['facebook', 'instagram'].includes(platform))
+  if (platform === 'facebook')
     return {
       client: process.env.META_APP_ID,
       secret: process.env.META_APP_SECRET,
       authorize: `https://www.facebook.com/${process.env.META_GRAPH_VERSION || 'v24.0'}/dialog/oauth`,
       token: `${graph()}/oauth/access_token`,
-      scope:
-        platform === 'facebook'
-          ? 'pages_show_list,pages_read_engagement,pages_manage_posts'
-          : 'pages_show_list,pages_read_engagement,instagram_basic,instagram_content_publish',
+      scope: 'pages_show_list,pages_read_engagement,pages_manage_posts',
+      redirect,
+    };
+  if (platform === 'instagram')
+    return {
+      client: process.env.INSTAGRAM_APP_ID,
+      secret: process.env.INSTAGRAM_APP_SECRET,
+      authorize: 'https://www.instagram.com/oauth/authorize',
+      token: 'https://api.instagram.com/oauth/access_token',
+      scope: 'instagram_business_basic,instagram_business_content_publishing',
       redirect,
     };
   throw new AppError(400, 'Platform tidak dikenal.');
 }
+const settings = oauthSettings;
 export const accountRouter = Router();
 accountRouter.get('/', async (_req, res) =>
   res.json(await rows('SELECT * FROM social_accounts ORDER BY created_at')),
@@ -127,6 +136,9 @@ accountRouter.get('/oauth/:platform/start', admin, async (req, res) => {
     q.set('code_challenge_method', 'S256');
     q.set('code_challenge', createHash('sha256').update(verifier).digest('base64url'));
   }
+  if (platform === 'instagram') {
+    q.set('enable_fb_login', '0');
+  }
   res.json({ url: `${s.authorize}?${q}` });
 });
 export async function oauthCallback(req: any, res: any) {
@@ -159,6 +171,7 @@ export async function oauthCallback(req: any, res: any) {
     body: params,
   });
   let accounts: any[] = [];
+  let tokenExpiresIn = token.expires_in;
   if (platform === 'youtube') {
     const data = await remote(
       'https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true',
@@ -181,25 +194,39 @@ export async function oauthCallback(req: any, res: any) {
       { id: a.open_id, name: a.display_name, avatar: a.avatar_url, token: token.access_token },
     ];
   }
-  if (['facebook', 'instagram'].includes(platform)) {
-    const data = await remote(
-      `${graph()}/me/accounts?fields=id,name,access_token,instagram_business_account{id,username,profile_picture_url}`,
-      { headers: { Authorization: `Bearer ${token.access_token}` } },
+  if (platform === 'facebook') {
+    const data = await remote(`${graph()}/me/accounts?fields=id,name,access_token`, {
+      headers: { Authorization: `Bearer ${token.access_token}` },
+    });
+    accounts = (data.data || []).map((a: any) => ({
+      id: a.id,
+      name: a.name,
+      token: a.access_token,
+    }));
+  }
+  if (platform === 'instagram') {
+    const shortToken = token.access_token || token.data?.[0]?.access_token;
+    const shortUserId = token.user_id || token.data?.[0]?.user_id;
+    if (!shortToken) throw new AppError(502, 'Instagram tidak mengembalikan access token.');
+    const longTokenData = await remote(
+      `https://graph.instagram.com/access_token?grant_type=ig_exchange_token&client_secret=${encodeURIComponent(s.secret!)}&access_token=${encodeURIComponent(shortToken)}`,
     );
-    accounts = (data.data || []).flatMap((a: any) =>
-      platform === 'facebook'
-        ? [{ id: a.id, name: a.name, token: a.access_token }]
-        : a.instagram_business_account
-          ? [
-              {
-                id: a.instagram_business_account.id,
-                name: a.instagram_business_account.username,
-                avatar: a.instagram_business_account.profile_picture_url,
-                token: a.access_token,
-              },
-            ]
-          : [],
+    const longToken = longTokenData.access_token || shortToken;
+    tokenExpiresIn = longTokenData.expires_in || tokenExpiresIn || 5184000;
+    const me = await remote(
+      `${igGraph()}/me?fields=user_id,username,name,profile_picture_url&access_token=${encodeURIComponent(longToken)}`,
     );
+    const igId = String(me.user_id || me.id || shortUserId || '');
+    if (igId) {
+      accounts = [
+        {
+          id: igId,
+          name: me.username || me.name || `instagram-${igId}`,
+          avatar: me.profile_picture_url || null,
+          token: longToken,
+        },
+      ];
+    }
   }
   if (!accounts.length) throw new AppError(400, 'Tidak ada akun yang memenuhi izin API.');
   await transaction(async (cx) => {
@@ -210,7 +237,7 @@ export async function oauthCallback(req: any, res: any) {
         cx,
       );
       const id = existing?.id || randomUUID();
-      const expires = token.expires_in ? new Date(Date.now() + token.expires_in * 1000) : null;
+      const expires = tokenExpiresIn ? new Date(Date.now() + Number(tokenExpiresIn) * 1000) : null;
       await run(
         "INSERT INTO social_accounts(id,platform,external_id,name,avatar_url,scopes,expires_at) VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE name=VALUES(name),avatar_url=VALUES(avatar_url),scopes=VALUES(scopes),expires_at=VALUES(expires_at),status='connected'",
         [id, platform, a.id, a.name, a.avatar || null, token.scope || s.scope, expires],
@@ -236,6 +263,21 @@ export async function accessToken(accountId: string) {
     );
     if (!a) throw new AppError(409, 'Hubungkan ulang akun.');
     if (a.expires_at && Date.parse(a.expires_at + 'Z') < Date.now() + 120000) {
+      if (a.platform === 'instagram') {
+        const refreshed = await remote(
+          `https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token&access_token=${encodeURIComponent(decrypt(a.access_token))}`,
+        );
+        await run('UPDATE oauth_tokens SET access_token=? WHERE account_id=?', [
+          encrypt(refreshed.access_token),
+          accountId,
+        ], cx);
+        await run(
+          'UPDATE social_accounts SET expires_at=? WHERE id=?',
+          [new Date(Date.now() + Number(refreshed.expires_in || 5184000) * 1000), accountId],
+          cx,
+        );
+        return refreshed.access_token as string;
+      }
       if (!a.refresh_token) {
         throw new AppError(409, 'Token kedaluwarsa. Hubungkan ulang akun melalui OAuth.');
       }
