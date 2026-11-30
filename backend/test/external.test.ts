@@ -63,20 +63,37 @@ test('AI SSRF guard rejects HTTP, IP literals, credentials and unlisted hosts', 
   }
 });
 
-test('Instagram OAuth uses Instagram Login separate from Facebook Login', () => {
+test('Instagram OAuth supports Unified Login (Facebook Login for Business) and Instagram Login', () => {
   const prevUrl = config.url;
+  const prevMode = process.env.INSTAGRAM_LOGIN_MODE;
+  const prevConfigId = process.env.META_CONFIG_ID;
   const prevIgId = process.env.INSTAGRAM_APP_ID;
   const prevIgSecret = process.env.INSTAGRAM_APP_SECRET;
   const prevMetaId = process.env.META_APP_ID;
   const prevMetaSecret = process.env.META_APP_SECRET;
   try {
     config.url = 'https://mf.kabarmu.online';
+    process.env.META_APP_ID = '1617039862970997';
+    process.env.META_APP_SECRET = 'fb-secret-012';
+    process.env.META_CONFIG_ID = '1142298658403265';
+    process.env.INSTAGRAM_LOGIN_MODE = 'unified';
+
+    const unified = oauthSettings('instagram');
+    assert.equal(unified.mode, 'unified');
+    assert.equal(unified.client, '1617039862970997');
+    assert.equal(unified.configId, '1142298658403265');
+    assert.equal(unified.authorize, 'https://www.facebook.com/dialog/oauth');
+    assert.equal(unified.scope, '');
+    assert.equal(
+      unified.redirect,
+      'https://mf.kabarmu.online/api/accounts/oauth/instagram/callback',
+    );
+
+    process.env.INSTAGRAM_LOGIN_MODE = 'instagram_login';
     process.env.INSTAGRAM_APP_ID = 'ig-app-123';
     process.env.INSTAGRAM_APP_SECRET = 'ig-secret-456';
-    process.env.META_APP_ID = 'fb-app-789';
-    process.env.META_APP_SECRET = 'fb-secret-012';
-
     const ig = oauthSettings('instagram');
+    assert.equal(ig.mode, 'instagram_login');
     assert.equal(ig.client, 'ig-app-123');
     assert.equal(ig.secret, 'ig-secret-456');
     assert.equal(ig.authorize, 'https://www.instagram.com/oauth/authorize');
@@ -85,7 +102,7 @@ test('Instagram OAuth uses Instagram Login separate from Facebook Login', () => 
     assert.equal(ig.redirect, 'https://mf.kabarmu.online/api/accounts/oauth/instagram/callback');
 
     const fb = oauthSettings('facebook');
-    assert.equal(fb.client, 'fb-app-789');
+    assert.equal(fb.client, '1617039862970997');
     assert.equal(fb.secret, 'fb-secret-012');
     assert.match(fb.authorize, /^https:\/\/www\.facebook\.com\/v[\d.]+\/dialog\/oauth$/);
     assert.equal(fb.scope, 'pages_show_list,pages_read_engagement,pages_manage_posts');
@@ -94,6 +111,10 @@ test('Instagram OAuth uses Instagram Login separate from Facebook Login', () => 
     assert.equal(yt.redirect, 'https://mf.kabarmu.online/api/accounts/oauth/youtube/callback');
   } finally {
     config.url = prevUrl;
+    if (prevMode === undefined) delete process.env.INSTAGRAM_LOGIN_MODE;
+    else process.env.INSTAGRAM_LOGIN_MODE = prevMode;
+    if (prevConfigId === undefined) delete process.env.META_CONFIG_ID;
+    else process.env.META_CONFIG_ID = prevConfigId;
     if (prevIgId === undefined) delete process.env.INSTAGRAM_APP_ID;
     else process.env.INSTAGRAM_APP_ID = prevIgId;
     if (prevIgSecret === undefined) delete process.env.INSTAGRAM_APP_SECRET;

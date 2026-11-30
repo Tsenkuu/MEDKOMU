@@ -136,7 +136,12 @@ export async function publish(
       throw new AppError(409, 'Instagram professional memerlukan pilihan publik.');
     if (!config.url.startsWith('https://'))
       throw new AppError(409, 'Instagram membutuhkan URL media HTTPS publik.');
-    const igGraph = `https://graph.instagram.com/${process.env.INSTAGRAM_GRAPH_VERSION || 'v21.0'}`;
+    const useInstagramHost =
+      String(job.scopes || '').includes('instagram_business_') ||
+      process.env.INSTAGRAM_LOGIN_MODE === 'instagram_login';
+    const igGraph = useInstagramHost
+      ? `https://graph.instagram.com/${process.env.INSTAGRAM_GRAPH_VERSION || 'v21.0'}`
+      : graph;
     const isImage = String(job.mime || '').startsWith('image/');
     const payload = isImage
       ? { image_url: mediaUrl(job.media_id), caption }
